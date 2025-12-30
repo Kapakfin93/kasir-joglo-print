@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Joglo Print Jogoloyo - Sistem Manajemen Lengkap</title>
+    
+    <!-- React CDN -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel Standalone -->
+    <script src="https://unpkg.com/@babel/standalone@7/babel.min.js"></script>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Supabase Client -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    
+    <style>
+        @media print {
+            @page { size: auto; margin: 0; }
+            body, html { 
+                visibility: hidden; 
+                height: auto !important; 
+                overflow: visible !important; 
+                background: white !important;
+            }
+            #main-layout-wrapper { display: none !important; }
+            #receipt-overlay, #receipt-overlay * { visibility: visible !important; }
+            #receipt-overlay {
+                position: absolute !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 100% !important;
+                height: auto !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                background: white !important;
+                z-index: 99999 !important;
+                display: block !important;
+            }
+            .no-print { display: none !important; }
+        }
+        
+        .animate-pulse {
+            animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: .5; }
+        }
+        
+        .animate-spin {
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        
+        /* Fingerprint Animation */
+        .fingerprint-scanner {
+            width: 80px;
+            height: 80px;
+            border: 3px solid #3b82f6;
+            border-radius: 50%;
+            position: relative;
+            animation: pulse-ring 2s infinite;
+        }
+        
+        .fingerprint-scanner::before {
+            content: '👆';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 24px;
+        }
+        
+        @keyframes pulse-ring {
+            0% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(59, 130, 246, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, createElement: e } = React;
+        
+        // Supabase Configuration
+        const supabaseUrl = 'https://akkthmrxmlbfocrsnoay.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFra3RobXJ4bWxiZm9jcnNub2F5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjcxMTA4MTQsImV4cCI6MjA4MjY4NjgxNH0.UCoSowE2ihcuX0bRKr3tCoDCHwl4zyt26xgSi2gu3qc';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+        
+        // Simple Icon Components
+        const Icon = ({ name, size = 16, className = "" }) => {
+            const icons = {
+                Store: "🏪", Image: "🖼️", Printer: "🖨️", Scroll: "📜", Shirt: "👕", Box: "📦",
+                Megaphone: "📢", Gift: "🎁", Stamp: "📮", Calendar: "📅", Edit3: "✏️", User: "👤",
+                Users: "👥", CreditCard: "💳", Scissors: "✂️", PenTool: "✒️", Plus: "➕",
+                Trash2: "🗑️", Save: "💾", X: "❌", RefreshCcw: "🔄", TrendingUp: "📈",
+                History: "📋", Download: "💾", Settings: "⚙️", FileText: "📄", AlertCircle: "⚠️",
+                Clock: "🕐", Fingerprint: "👆", DollarSign: "💰", Calculator: "🧮",
+                UserCheck: "✅", UserX: "❌", Briefcase: "💼", Receipt: "🧾", LogOut: "🚪",
+                Search: "🔍", Eye: "👁️", EyeOff: "🙈", Check: "✅", Info: "ℹ️"
+            };
+            
+            return e('span', {
+                className: `inline-block ${className}`,
+                style: { fontSize: `${size}px` }
+            }, icons[name] || "📋");
+        };
+
+        // Loading Component
+        const Loading = ({ message = "Loading..." }) => {
+            return e('div', {
+                className: "flex items-center justify-center p-8"
+            }, [
+                e('div', {
+                    className: "animate-spin mr-3",
+                    key: "spinner"
+                }, "⏳"),
+                e('span', {
+                    className: "text-gray-600",
+                    key: "message"
+                }, message)
+            ]);
+        };
+
+        // Notification Component
+        const Notification = ({ message, type = 'info', onClose }) => {
+            const colors = {
+                success: 'bg-green-50 text-green-800 border-green-200',
+                error: 'bg-red-50 text-red-800 border-red-200',
+                warning: 'bg-yellow-50 text-yellow-800 border-yellow-200',
+                info: 'bg-blue-50 text-blue-800 border-blue-200'
+            };
+
+            return e('div', {
+                className: `fixed top-4 right-4 p-4 rounded-lg border ${colors[type]} shadow-lg z-50 max-w-sm`
+            }, [
+                e('div', {
+                    className: "flex items-center justify-between"
+                }, [
+                    e('span', { key: "message" }, message),
+                    e('button', {
+                        key: "close",
+                        onClick: onClose,
+                        className: "ml-4 text-gray-500 hover:text-gray-700"
+                    }, e(Icon, { name: "X", size: 14 }))
+                ])
+            ]);
+        };
+
+        // --- PRODUCTS DATABASE (LENGKAP DARI SISTEM LAMA) ---
+        const PRODUCTS = [
+            // 1. OUTDOOR (AREA)
+            { id: "B1", cat: "BANNER", name: "Flexi 280gr Standard", price: 18000, logic: "AREA" },
+            { id: "B2", cat: "BANNER", name: "Flexi 340gr HighRes", price: 25000, logic: "AREA" },
+            { id: "B3", cat: "BANNER", name: "Flexi Korea 440gr", price: 45000, logic: "AREA" },
+            { id: "B4", cat: "BANNER", name: "Flexi Backlite (Neonbox)", price: 65000, logic: "AREA" },
+
+            // 2. INDOOR (LINEAR)
+            { id: "I-ST-100", cat: "INDOOR", name: "Sticker Vinyl (L: 100cm)", price: 85000, logic: "LINEAR" },
+            { id: "I-ST-120", cat: "INDOOR", name: "Sticker Vinyl (L: 120cm)", price: 105000, logic: "LINEAR" },
+            { id: "I-ST-150", cat: "INDOOR", name: "Sticker Vinyl (L: 150cm)", price: 130000, logic: "LINEAR" },
+            { id: "I-AL-100", cat: "INDOOR", name: "Albatros Matte (L: 100cm)", price: 90000, logic: "LINEAR" },
+            { id: "I-OW-100", cat: "INDOOR", name: "One Way Vision (Kaca)", price: 95000, logic: "LINEAR" },
+            { id: "I-OW-120", cat: "INDOOR", name: "One Way Vision (L: 120cm)", price: 115000, logic: "LINEAR" },
+
+            // 3. TEXTILE
+            { id: "T-LOC-90", cat: "TEXTILE", name: "Kain Lokal (L: 90cm)", price: 35000, logic: "LINEAR" },
+            { id: "T-LOC-120", cat: "TEXTILE", name: "Kain Lokal (L: 120cm)", price: 45000, logic: "LINEAR" },
+            { id: "T-IMP-90", cat: "TEXTILE", name: "Kain Impor (L: 90cm)", price: 55000, logic: "LINEAR" },
+            { id: "T-IMP-120", cat: "TEXTILE", name: "Kain Impor (L: 120cm)", price: 70000, logic: "LINEAR" },
+            { id: "T-IMP-150", cat: "TEXTILE", name: "Kain Impor (L: 150cm)", price: 90000, logic: "LINEAR" },
+            { id: "T-IMP-200", cat: "TEXTILE", name: "Kain Impor (L: 200cm)", price: 120000, logic: "LINEAR" },
+            { id: "D1", cat: "DTF", name: "Cetak DTF (L: 60cm)", price: 45000, logic: "LINEAR" },
+
+            // 4. DIGITAL A3+
+            { id: "A3-01", cat: "DIGITAL A3+", name: "HVS A3+ 100gr", price: 3000, logic: "UNIT" },
+            { id: "A3-02", cat: "DIGITAL A3+", name: "Art Paper 150gr", price: 5000, logic: "UNIT" },
+            { id: "A3-03", cat: "DIGITAL A3+", name: "Art Carton 210gr", price: 6000, logic: "UNIT" },
+            { id: "A3-04", cat: "DIGITAL A3+", name: "Art Carton 260gr", price: 7500, logic: "UNIT" },
+            { id: "A3-05", cat: "DIGITAL A3+", name: "Art Carton 310gr", price: 9000, logic: "UNIT" },
+            { id: "A3-06", cat: "DIGITAL A3+", name: "Ivory 250gr", price: 8000, logic: "UNIT" },
+            { id: "A3-07", cat: "DIGITAL A3+", name: "Linen / Fancy Paper", price: 12000, logic: "UNIT" },
+            { id: "A3-08", cat: "DIGITAL A3+", name: "Sticker Chromo A3", price: 10000, logic: "UNIT" },
+            { id: "A3-09", cat: "DIGITAL A3+", name: "Sticker Vinyl White", price: 15000, logic: "UNIT" },
+            { id: "A3-10", cat: "DIGITAL A3+", name: "Sticker Vinyl Transparan", price: 15000, logic: "UNIT" },
+            { id: "A3-11", cat: "DIGITAL A3+", name: "Sticker Hologram/Gold", price: 30000, logic: "UNIT" },
+
+            // 5. MERCHANDISE
+            { id: "M-MUG", cat: "MERCH", name: "Mug Keramik Custom", price: 25000, logic: "UNIT" },
+            { id: "M-LAN", cat: "MERCH", name: "Lanyard Tissue (2 Sisi)", price: 15000, logic: "UNIT" },
+            { id: "M-PIN", cat: "MERCH", name: "Pin Peniti 58mm", price: 4000, logic: "UNIT" },
+            { id: "M-YS-128-S", cat: "MERCH", name: "Yasin 128 Hal (Soft Cover)", price: 15000, logic: "UNIT" },
+            { id: "M-YS-128-H", cat: "MERCH", name: "Yasin 128 Hal (Hard Cover)", price: 25000, logic: "UNIT" },
+            { id: "M-YS-280-S", cat: "MERCH", name: "Yasin 280 Hal (Soft Cover)", price: 30000, logic: "UNIT" },
+            { id: "M-YS-280-H", cat: "MERCH", name: "Yasin 280 Hal (Hard Cover)", price: 45000, logic: "UNIT" },
+            { id: "M-GC-1", cat: "MERCH", name: "Ganci Akrilik (1 Sisi)", price: 5000, logic: "UNIT" },
+            { id: "M-GC-2", cat: "MERCH", name: "Ganci Akrilik (2 Sisi)", price: 8000, logic: "UNIT" },
+
+            // 6. OFFICE
+            { id: "S-FL-S", cat: "OFFICE", name: "Stempel Flash (Kecil)", price: 45000, logic: "UNIT" },
+            { id: "S-FL-M", cat: "OFFICE", name: "Stempel Flash (Sedang)", price: 65000, logic: "UNIT" },
+            { id: "S-FL-L", cat: "OFFICE", name: "Stempel Flash (Besar)", price: 85000, logic: "UNIT" },
+            { id: "N-1PLY", cat: "OFFICE", name: "Nota NCR 1 Ply (Per Buku)", price: 15000, logic: "UNIT" },
+            { id: "N-2PLY", cat: "OFFICE", name: "Nota NCR 2 Ply (Per Buku)", price: 25000, logic: "UNIT" },
+            { id: "N-3PLY", cat: "OFFICE", name: "Nota NCR 3 Ply (Per Buku)", price: 35000, logic: "UNIT" },
+
+            // 7. CALENDAR
+            { id: "K-DDK", cat: "CALENDAR", name: "Kalender Duduk/Meja", price: 25000, logic: "UNIT" },
+            { id: "K-D32-6", cat: "CALENDAR", name: "Kal. Dinding 32x48 (6 Lbr)", price: 15000, logic: "UNIT" },
+            { id: "K-D32-12", cat: "CALENDAR", name: "Kal. Dinding 32x48 (12 Lbr)", price: 25000, logic: "UNIT" },
+            { id: "K-D38-6", cat: "CALENDAR", name: "Kal. Dinding 38x54 (6 Lbr)", price: 18000, logic: "UNIT" },
+            { id: "K-D38-12", cat: "CALENDAR", name: "Kal. Dinding 38x54 (12 Lbr)", price: 30000, logic: "UNIT" },
+
+            // 8. APPAREL
+            { id: "AP1", cat: "APPAREL", name: "Kaos Combed 30s", price: 75000, logic: "UNIT" },
+            { id: "AP2", cat: "APPAREL", name: "Jersey Full Print", price: 125000, logic: "UNIT" },
+
+            // 9. DIGITAL MARKETING
+            { id: "DM1", cat: "DIGITAL MKT", name: "Jasa Desain Feed/Story", price: 35000, logic: "UNIT" },
+
+            // 10. POSTER UV
+            { id: "UV-A0-LST", cat: "POSTER UV", name: "Poster UV A0 (84x119cm) - Luster", price: 45000, logic: "UNIT" },
+            { id: "UV-A0-PHT", cat: "POSTER UV", name: "Poster UV A0 (84x119cm) - Photopaper", price: 50000, logic: "UNIT" },
+            { id: "UV-A0-ALB", cat: "POSTER UV", name: "Poster UV A0 (84x119cm) - Albatros", price: 55000, logic: "UNIT" },
+            { id: "UV-A1-LST", cat: "POSTER UV", name: "Poster UV A1 (59x84cm) - Luster", price: 25000, logic: "UNIT" },
+            { id: "UV-A1-PHT", cat: "POSTER UV", name: "Poster UV A1 (59x84cm) - Photopaper", price: 28000, logic: "UNIT" },
+            { id: "UV-A1-ALB", cat: "POSTER UV", name: "Poster UV A1 (59x84cm) - Albatros", price: 32000, logic: "UNIT" },
+
+            // 11. POSTER INDOOR
+            { id: "IN-A0-LST", cat: "POSTER INDOOR", name: "Poster Indoor A0 (84x119cm) - Luster", price: 35000, logic: "UNIT" },
+            { id: "IN-A0-PHT", cat: "POSTER INDOOR", name: "Poster Indoor A0 (84x119cm) - Photopaper", price: 40000, logic: "UNIT" },
+            { id: "IN-A1-LST", cat: "POSTER INDOOR", name: "Poster Indoor A1 (59x84cm) - Luster", price: 20000, logic: "UNIT" },
+            { id: "IN-A1-PHT", cat: "POSTER INDOOR", name: "Poster Indoor A1 (59x84cm) - Photopaper", price: 23000, logic: "UNIT" },
+
+            // 12. CUSTOM
+            { id: "MAN-01", cat: "CUSTOM", name: "Jasa Potong / Custom Material", price: 0, logic: "MANUAL" },
+            { id: "MAN-02", cat: "CUSTOM", name: "Biaya Desain / Layout Manual", price: 0, logic: "MANUAL" },
+        ];
+        // --- FINISHING DATABASE ---
+        const FINISHING_DB = {
+            BANNER: [
+                { id: "F0", name: "Tanpa Finishing", price: 0 },
+                { id: "F1", name: "Mata Ayam", price: 0 },
+                { id: "F2", name: "Selongsong", price: 0 },
+                { id: "F3", name: "Lipat Pres", price: 0 },
+                { id: "F_CUST", name: "Custom / Manual (Input Harga)", price: 0 },
+            ],
+            INDOOR: [
+                { id: "F0", name: "Tanpa Finishing", price: 0 },
+                { id: "F1", name: "Laminasi Doff (Dingin)", price: 15000 },
+                { id: "F2", name: "Laminasi Glossy (Dingin)", price: 15000 },
+                { id: "F3", name: "Pasang X-Banner Stand", price: 55000 },
+                { id: "F_CUST", name: "Custom / Manual (Input Harga)", price: 0 },
+            ],
+            TEXTILE: [
+                { id: "F0", name: "Potong Pas Gambar", price: 0 },
+                { id: "F1", name: "Jahit Keliling + Tali", price: 5000 },
+                { id: "F2", name: "Jahit Obras", price: 3000 },
+                { id: "F_CUST", name: "Custom / Manual (Input Harga)", price: 0 },
+            ],
+            "DIGITAL A3+": [
+                { id: "F0", name: "Lembaran", price: 0 },
+                { id: "F1", name: "Potong Kotak", price: 0 },
+                { id: "F2", name: "Kisscut (+5rb)", price: 5000 },
+                { id: "F3", name: "Diecut (+8rb)", price: 8000 },
+                { id: "F4", name: "Laminasi Doff (+3rb)", price:3000 },
+                { id: "F5", name: "Laminasi Glossy (+3rb)", price: 3000 },
+                { id: "F6", name: "KOMBO: Kisscut + Lam. Doff", price: 8000 },
+                { id: "F7", name: "KOMBO: Kisscut + Lam. Glossy", price: 8000 },
+                { id: "F8", name: "KOMBO: Diecut + Lam. Doff", price: 11000 },
+                { id: "F9", name: "KOMBO: Diecut + Lam. Glossy", price: 11000 },
+                { id: "F_CUST", name: "Custom / Manual (Input Harga)", price: 0 },
+            ],
+            MERCH: [
+                { id: "F0", name: "Plastik Standard", price: 0 },
+                { id: "F1", name: "Box Eksklusif (+5rb)", price: 5000 },
+                { id: "F2", name: "Plastik + Pita (+2rb)", price: 2000 },
+                { id: "F_CUST", name: "Custom / Manual (Input Harga)", price: 0 },
+            ],
+            OFFICE: [
+                { id: "F0", name: "Standard", price: 0 },
+                { id: "F1", name: "Nomorator (+2rb)", price: 2000 },
+                { id: "F2", name: "Perforasi/Cacah", price: 0 },
+                { id: "F_CUST", name: "Custom / Manual (Input Harga)", price: 0 },
+            ],
+            CALENDAR: [
+                { id: "F0", name: "Tanpa Finishing", price: 0 },
+                { id: "F1", name: "Klem Seng / Kaleng", price: 2000 },
+                { id: "F2", name: "Spiral Hanger", price: 3500 },
+                { id: "F3", name: "Spiral Duduk Hardcover", price: 0 },
+                { id: "F_CUST", name: "Custom / Manual (Input Harga)", price: 0 },
+            ],
+            APPAREL: [
+                { id: "F0", name: "Standard Packing", price: 0 },
+                { id: "F1", name: "Tambah Sablon Belakang", price: 15000 },
+                { id: "F2", name: "Upgrade Size XXL", price: 10000 },
+                { id: "F_CUST", name: "Custom / Manual (Input Harga)", price: 0 },
+            ],
+            DTF: [
+                { id: "F0", name: "Potong Pas Gambar", price: 0 },
+                { id: "F1", name: "Jahit Keliling + Tali", price: 5000 },
+                { id: "F2", name: "Jahit Obras", price: 3000 },
+                { id: "F_CUST", name: "Custom / Manual (Input Harga)", price: 0 },
+            ],
+            "DIGITAL MKT": [
+                { id: "F0", name: "Standard", price: 0 },
+                { id: "F_CUST", name: "Custom / Manual (Input Harga)", price: 0 },
+            ],
+            "POSTER UV": [
+                { id: "F0", name: "Tanpa Finishing", price: 0 },
+                { id: "F1", name: "Laminasi Doff", price: 8000 },
+                { id: "F2", name: "Laminasi Glossy", price: 8000 },
+                { id: "F3", name: "Mounting Foam Board", price: 15000 },
+                { id: "F4", name: "Frame Kayu", price: 25000 },
+                { id: "F5", name: "Frame Aluminium", price: 35000 },
+                { id: "F_CUST", name: "Custom / Manual (Input Harga)", price: 0 },
+            ],
+            "POSTER INDOOR": [
+                { id: "F0", name: "Tanpa Finishing", price: 0 },
+                { id: "F1", name: "Laminasi Doff", price: 6000 },
+                { id: "F2", name: "Laminasi Glossy", price: 6000 },
+                { id: "F3", name: "Mounting Foam Board", price: 12000 },
+                { id: "F4", name: "Frame Kayu", price: 20000 },
+                { id: "F5", name: "Frame Aluminium", price: 30000 },
+                { id: "F6", name: "Roll Tube Plastik", price: 3000 },
+                { id: "F_CUST", name: "Custom / Manual (Input Harga)", price: 0 },
+            ],
+            CUSTOM: [
+                { id: "F0", name: "Standard", price: 0 },
+                { id: "F_CUST", name: "Custom / Manual (Input Harga)", price: 0 },
+            ],
+        };
+
+        const CATEGORIES = [
+            { id: "BANNER", label: "BANNER", icon: "Image", color: "bg-blue-600", border: "border-blue-600" },
+            { id: "INDOOR", label: "INDOOR", icon: "Printer", color: "bg-indigo-600", border: "border-indigo-600" },
+            { id: "TEXTILE", label: "TEXTILE", icon: "Scroll", color: "bg-purple-600", border: "border-purple-600" },
+            { id: "DTF", label: "DTF", icon: "Printer", color: "bg-orange-600", border: "border-orange-600" },
+            { id: "DIGITAL A3+", label: "A3+", icon: "Box", color: "bg-pink-600", border: "border-pink-600" },
+            { id: "MERCH", label: "MERCH", icon: "Gift", color: "bg-emerald-600", border: "border-emerald-600" },
+            { id: "OFFICE", label: "OFFICE", icon: "Stamp", color: "bg-cyan-600", border: "border-cyan-600" },
+            { id: "CALENDAR", label: "CALENDAR", icon: "Calendar", color: "bg-red-600", border: "border-red-600" },
+            { id: "APPAREL", label: "APPAREL", icon: "Shirt", color: "bg-teal-600", border: "border-teal-600" },
+            { id: "DIGITAL MKT", label: "DIGI MKT", icon: "Megaphone", color: "bg-rose-600", border: "border-rose-600" },
+            { id: "POSTER UV", label: "POSTER UV", icon: "Image", color: "bg-violet-600", border: "border-violet-600" },
+            { id: "POSTER INDOOR", label: "POSTER IN", icon: "Image", color: "bg-amber-600", border: "border-amber-600" },
+            { id: "CUSTOM", label: "CUSTOM", icon: "Edit3", color: "bg-slate-600", border: "border-slate-600" },
+        ];
+
+        // --- MENU UTAMA ---
+        const MAIN_MENUS = [
+            { id: "POS", label: "KASIR", icon: "Calculator", color: "bg-blue-600" },
+            { id: "ATTENDANCE", label: "ABSENSI", icon: "Fingerprint", color: "bg-green-600" },
+            { id: "EXPENSES", label: "PENGELUARAN", icon: "DollarSign", color: "bg-red-600" },
+            { id: "MANAGEMENT", label: "MANAJEMEN", icon: "Briefcase", color: "bg-purple-600", requiresAuth: true },
+        ];
+
+        // --- STATUS PEKERJAAN ---
+        const JOB_STATUSES = [
+            { id: "PENDING", label: "Pending", color: "bg-yellow-100 text-yellow-700", icon: "Clock" },
+            { id: "PROCESS", label: "Proses", color: "bg-blue-100 text-blue-700", icon: "RefreshCcw" },
+            { id: "DONE", label: "Selesai", color: "bg-green-100 text-green-700", icon: "UserCheck" },
+            { id: "TAKEN", label: "Diambil", color: "bg-gray-100 text-gray-700", icon: "UserX" },
+        ];
